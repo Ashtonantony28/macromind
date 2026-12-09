@@ -128,7 +128,38 @@ near 11 GB. `scripts/make_abstract_lef.py` merges them into about 0.13 M rectang
 
 ## 3. ORFS results, `w1`
 
-RESULTS_TABLE
+Seed 0 for every placer except SA (seed 1, see below). Same synthesis, die (4.5 x 4.5
+mm), density (0.22) and 50 ns clock. "GRT overflow" is the router's final overflow
+count, or the overflowing-gcell count in its last congestion report when the run was
+stopped. WNS and power come from the post-CTS report, so all five rows are compared at
+the same stage; fmax is 1 / (50 ns - WNS).
+
+| Placer | GRT overflow | GRT wirelength | WNS (post-CTS) | fmax | Power | Std-cell util |
+|---|---|---|---|---|---|---|
+| RTLMP (ORFS default) | did not converge: 6,444 at iteration 15, 6,753 at 20 (stopped) | n/a | -6.66 ns | 17.7 MHz | 0.167 W | 0.459 |
+| MacroMind grid | 373 (failed) | 37.03 m | -5.66 ns | 18.0 MHz | 0.179 W | 0.461 |
+| MacroMind SA, seed 0 | n/a: detailed placement failed (DPL-0036, 275 cells) | n/a | n/a | n/a | n/a | n/a |
+| MacroMind SA, seed 1 | did not converge: 12,437 at iteration 10, 13,326 at 15 (stopped) | n/a | -16.28 ns | 15.1 MHz | 0.174 W | 0.475 |
+| **MacroMind RL (rl-v2-proxy)** | **0** | **32.73 m** | **-4.78 ns** | **18.3 MHz** | 0.176 W | 0.470 |
+
+Area is the same for every row (20.25 mm² die, 16 macros). After global route and
+repair the RL run reports WNS -7.16 ns with parasitics from the routed wires, 3,503
+setup-violating endpoints, 26 antenna pin violations (repaired in detailed route, which
+was not run) and 0.176 W.
+
+**What this shows.** On this design only the RL placement routes. The grid placement
+comes close (373 overflow) with 13% more wire, RTLMP's macro placement leaves a
+congestion hot spot the router cannot clear, and SA either leaves cells that cannot be
+legalised (seed 0) or packs the macros so that the core is badly congested (seed 1).
+SA is the method that matched RL on the small benchmarks in report v1, so the gap here
+comes from scale: 16 large macros around a 386k-cell core. The RL policy was fine-tuned
+on this floorplan's proxy (`runs/rl-v2/vortexv45/proxy`, 15 minutes on 4 CPU cores),
+so it saw this design before placing it; grid, SA and RTLMP did not need training.
+
+SA seed 1 used `GPL_TIMING_DRIVEN=0`: with timing-driven global placement, OpenROAD
+segfaulted in `3_3_place_gp` (the same crash the SpikeMesh design hit).
+
+EXTENSION_TABLE
 
 ## 4. Caveats
 
