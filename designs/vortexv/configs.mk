@@ -11,6 +11,6 @@ else ifeq ($(VV_CONFIG),w1_min)
 else
   $(error unknown VV_CONFIG=$(VV_CONFIG))
 endif
-VV_DIE ?= 0 0 3600 3600
-VV_CORE ?= 10 10 3590 3590
+VV_DIE ?= 0 0 4500 4500
+VV_CORE ?= 10 10 4490 4490
 VV_CLOCK ?= 50.0
