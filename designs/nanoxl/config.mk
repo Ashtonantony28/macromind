@@ -33,6 +33,13 @@ export MACRO_PLACE_HALO ?= 40 40
 export PLACE_DENSITY ?= 0.45
 export TNS_END_PERCENT ?= 100
 export SKIP_LAST_GASP ?= 1
+# Every placer gets the same flow. Routability-driven global placement is off: this design's local
+# RUDY congestion never drops below ~1.7-1.85 (7.8 and 9.2 mm dies alike), so routability mode spent
+# hours inflating and then reverted anyway. Timing-driven mode stays on: with it off, the post-placement
+# repair_design piled fanout buffers into one spot and detailed placement failed (DPL-0036, 317 cells).
+# GRT keeps going on overflow so each placer reports its overflow instead of failing.
+export GPL_ROUTABILITY_DRIVEN ?= 0
+export GLOBAL_ROUTE_ARGS ?= -congestion_iterations 30 -congestion_report_iter_step 5 -verbose -allow_congestion
 # small memories left in flops (largest: the array accumulator, 64 x 256 bits; DMA load FIFOs 128 x 128)
 export SYNTH_MEMORY_MAX_BITS ?= 32768
 export PDN_TCL = $(NX_DIR)/pdn.tcl

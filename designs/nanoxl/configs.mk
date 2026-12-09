@@ -10,8 +10,10 @@ ifeq ($(NX_CONFIG),asic40)
   # 2 LN parameter slots and 2 GELU table slots (residency caches; 16 and 4 upstream) -> ~300 Kbit fewer flops.
   NX_PARAMS := N=8 L=4 VP=4 ABUF_LINES=2048 WBUF_LINES=2048 ACC_LINES=2048 PBUF_LINES=2048 KV_LINES=2048 \
                MAXB=64 LDF=128 NSLOT=2 NG=2
-  NX_DIE ?= 0 0 7800 7800
-  NX_CORE ?= 20 20 7780 7780
+  # 7.8 mm left global placement at a minimum RUDY congestion of 1.67 (routability mode gave up); the
+  # flop memories (mux trees) are wire-hungry, so the die is sized for ~20 % standard-cell utilisation
+  NX_DIE ?= 0 0 9200 9200
+  NX_CORE ?= 20 20 9180 9180
 else
   $(error unknown NX_CONFIG=$(NX_CONFIG))
 endif
