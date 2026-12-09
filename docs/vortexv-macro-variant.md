@@ -159,7 +159,27 @@ so it saw this design before placing it; grid, SA and RTLMP did not need trainin
 SA seed 1 used `GPL_TIMING_DRIVEN=0`: with timing-driven global placement, OpenROAD
 segfaulted in `3_3_place_gp` (the same crash the SpikeMesh design hit).
 
-EXTENSION_TABLE
+### 3.1 Does the RL result hold up?
+
+Two extra RL runs check that the result is not one lucky placement. One uses a second
+seed, which gives a different macro placement. The other packs the standard cells tighter
+(global-placement density 0.30 instead of 0.22) around the same seed-0 macros.
+
+| RL run | GRT overflow | GRT wirelength | WNS post-CTS | fmax (post-CTS) | WNS after GRT + repair | Power |
+|---|---|---|---|---|---|---|
+| seed 0, density 0.22 (table above) | 0 | 32.73 m | -4.78 ns | 18.3 MHz | -7.16 ns | 0.176 W |
+| seed 1, density 0.22 | 0 | 32.53 m | -5.89 ns | 17.9 MHz | -7.73 ns | 0.180 W |
+| seed 0, density 0.30 | 0 | 33.17 m | -4.68 ns | 18.3 MHz | -10.08 ns | 0.178 W |
+
+* **Both seeds route with 0 overflow**, at 32.5-32.7 m of wire, 12% less than grid's
+  37.0 m. Across two seeds RL beats every baseline on routability. Post-CTS slack differs
+  by about 1 ns between the seeds, which is about the size of RL's lead over grid
+  (0.9 ns), so the timing lead is within seed noise. The routability lead is not.
+* **Density 0.30 still routes**, but it does not pay. The placer's own wirelength
+  estimate drops 4% (23.0 m vs 24.0 m), yet the routed wire is 1.3% longer, because the
+  router detours around the denser regions. Post-route slack is also 2.9 ns worse. The
+  die is fixed at 4.5 x 4.5 mm, so a higher density does not shrink the chip. A smaller
+  die would need a new floorplan and an RL fine-tune on it.
 
 ## 4. Caveats
 
