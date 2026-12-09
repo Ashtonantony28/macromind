@@ -72,7 +72,15 @@ are 28.88 mm2 and standard cells 10.46 mm2. About half of the standard cells are
 flops (252 Kbit in 130 small arrays: the array accumulator 64 x 256 b, the DMA load FIFOs, LN parameter
 banks, SFU lookup tables, ...; 199k `edfxtp` + 88k `mux4`). On the FPGA those are LUTRAM. Mapping the
 largest of them onto macros too would be the next area step. Synthesis takes 36 min (ABC alone 20 min,
-single-threaded). Die 7800 x 7800 um.
+single-threaded).
+
+Floorplan: die 9200 x 9200 um (core 9160 x 9160), 40 macros with a 40 um halo, place density 0.45.
+A 7.8 mm die placed but global placement's RUDY congestion stayed above 1.6, so the die grew to
+9.2 mm. Routability-driven global placement is off (each of its inflation rounds cost more than an
+hour on 616k cells and did not converge); timing-driven stays on, because turning it off left 317
+fanout buffers stacked in one spot that detailed placement could not legalise (DPL-0036). Global
+route runs with `-allow_congestion` so that every placer reaches a comparable GRT result, and the
+overflow is reported instead of failing the run.
 
 ## 3. Making the flow fit in 15 GB
 

@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-METHODS = ("random", "grid", "sa", "rl")
+METHODS = ("random", "grid", "sa", "rl", "dataflow")
 
 
 def run(def_path: str, lefs: list[str], method: str, seed: int = 0, *, budget: int | None = None, halo_um: float = 0.0,
