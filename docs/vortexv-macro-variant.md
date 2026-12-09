@@ -47,7 +47,7 @@ bytes into both mirrors, so they never differ (the co-sim checks this word for w
 | `rtl/vortexv_soc_top.sv` | Wraps upstream `vortex_soc` with the core configuration from defines (`configs.mk`). |
 | `rtl/vortex_ooo_core.sv` | Derived from upstream by `derive_rtl.py` (`--check` in the tests): its simulation-only RAT check (`always` block with `$fatal`) is wrapped in `` `ifndef SYNTHESIS ``, because yosys-slang cannot elaborate `$fatal` in procedural code. Nothing else changes. |
 | `sim/run_sim.py`, `sim/soc_cosim.py` | Simulation on the macro RAM (below). The macro model is SpikeMesh's (`designs/spikemesh/sim/`), which drives X on any cycle without a read. |
-| `config.mk`, `configs.mk`, `constraint.sdc`, `files.f` | ORFS design (sky130hd, slang front end, 50 ns clock, 3.6 x 3.6 mm die). |
+| `config.mk`, `configs.mk`, `constraint.sdc`, `files.f` | ORFS design (sky130hd, slang front end, 50 ns clock, 4.5 x 4.5 mm die, placement density 0.22). |
 | `macromind/harness/designs/sky130hd/vortexv_w1/config.mk` | Harness adapter (`--design sky130hd/vortexv_w1`). |
 
 Hardened configuration `w1`: out-of-order core at `WIDTH=1`, branch speculation,
@@ -100,7 +100,31 @@ must make the co-sim fail, and each does:
 
 ## 2. Synthesis and floorplan
 
-RESULTS_SYNTH
+Yosys (slang front end, abc) on `w1` takes about 30 minutes and gives **186,393 cells
+and 8.33 mm² including the 16 macros** (the macros are 16 x 0.42 mm² = 6.71 mm², so the
+standard cells are about 1.6 mm²). The die is 4.5 x 4.5 mm (20.25 mm²) with a 0.22
+global-placement density; after placement and resizing there are about 386k standard
+cells and utilisation is 0.46.
+
+Two smaller dies did not route. At 3.6 x 3.6 mm and density 0.45, and at 4.5 x 4.5 mm and
+density 0.35, global route was still above 17,000 overflowing gcells after 20 iterations.
+The OoO core's wiring (rename tables, a physical register file of about 4,000 flip-flops, wakeup
+buses) is what congests, not the macros.
+
+**The clock is 50 ns.** At 25 ns the floorplan WNS was -27.6 ns. After CTS the worst
+path runs from the ROB head pointer to a physical-register-file write, about 230 logic
+stages deep, mostly AND-OR carry-chain cells (`a21o`, `a21oi`, `o21ai`), arriving at
+59 ns. In `vortex_ooo_core` the ROB head feeds the oldest-first issue select
+(`age = iq_rob[i] - rob_head` for every issue-queue entry), the winner's operands are
+read from the PRF, and a one-cycle op executes and writes the PRF in the same cycle. So
+the long path is select, operand read, execute and writeback chained in one cycle. It
+is not the multiplier: `vortex_muldiv` latches its product. Splitting select from
+execute (one extra pipeline stage) is the first change for frequency, and it belongs
+upstream in Vortex-V.
+
+The OpenRAM LEF has about 0.9 M obstruction rectangles per macro, and with it PDN peaked
+near 11 GB. `scripts/make_abstract_lef.py` merges them into about 0.13 M rectangles
+(`designs/vortexv/lef/`, generated, not committed), which brings PDN to 2.3 GB.
 
 ## 3. ORFS results, `w1`
 
@@ -110,7 +134,6 @@ RESULTS_TABLE
 
 * Global route only: detailed route, DRC and signoff timing have not been run.
 * One seed per placer, so the comparison has no error bars.
-* The 50 ns clock is set by the core, not the macros: the single-cycle 64 x 64
-  multiplier in `vortex_muldiv` (three 128-bit products) is the longest path. A
-  pipelined or iterative multiplier is the obvious first change for frequency.
+* The 50 ns clock is set by the core, not the macros: oldest-first select, operand
+  read, execute and PRF write share one cycle (section 2).
 * `w1_min` has an ORFS config but has not been run through the flow.
