@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import tarfile
+import time
 import urllib.request
 
 ACCEPT = ", ".join([
@@ -26,7 +27,22 @@ ACCEPT = ", ".join([
 _token: str | None = None
 
 
-def _open(url: str, accept: str | None = None):
+def _open(url: str, accept: str | None = None, tries: int = 40):
+    """GET with bearer auth; HTTP 429 (mirror.gcr.io's per-minute upstream quota, shared with other
+    users of the mirror) is retried with backoff instead of failing the whole extraction."""
+    for i in range(tries):
+        try:
+            return _open1(url, accept)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or i == tries - 1:
+                raise
+            wait = min(15 * (i + 1), 120)
+            print(f"  HTTP 429 from registry, retry {i + 1}/{tries - 1} in {wait} s", flush=True)
+            time.sleep(wait)
+    raise RuntimeError("unreachable")
+
+
+def _open1(url: str, accept: str | None = None):
     global _token
     for _ in range(2):
         req = urllib.request.Request(url)
