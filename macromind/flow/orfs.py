@@ -26,7 +26,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOOK_TCL = Path(__file__).resolve().parent / "orfs_hook.tcl"
-MACROMIND_METHODS = ("random", "grid", "sa", "rl")
+MACROMIND_METHODS = ("random", "grid", "sa", "rl", "dataflow")
 #: adapter configs for designs that live in this repo rather than in ORFS (see docs/harness.md)
 LOCAL_DESIGNS = REPO_ROOT / "macromind/harness/designs"
 PLACERS = ("rtlmp",) + tuple(f"macromind-{m}" for m in MACROMIND_METHODS)

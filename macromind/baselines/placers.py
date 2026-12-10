@@ -304,7 +304,14 @@ PLACERS: dict[str, Callable[..., Placement]] = {
     "grid": grid_place,
     "sa": sa_place,
     "rl": rl_place,
+    "dataflow": lambda design, seed=0, budget=None: _dataflow(design, seed=seed, budget=budget),
 }
+
+
+def _dataflow(design: Design, seed: int = 0, budget: int | None = None) -> Placement:
+    from .dataflow import dataflow_place
+
+    return dataflow_place(design, seed=seed, budget=budget)
 
 
 def get_placer(name: str) -> Callable[..., Placement]:
