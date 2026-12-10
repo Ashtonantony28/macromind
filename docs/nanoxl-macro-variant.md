@@ -99,15 +99,57 @@ Flow jobs still have to run one at a time on this container (two in parallel wer
 
 ## 4. Placer comparison (global route)
 
+All placers start from the same synthesis and floorplan and run the same flow to global route
+(`--stop-after grt`, seed 0). Global route uses `-congestion_iterations 0 -allow_congestion`: one
+FastRoute pass, no rip-up rounds, so the reported overflow measures how routable each placement is
+as placed (30 repair rounds took more than an hour each on 616k cells). The incremental repair after
+global route (`SKIP_INCREMENTAL_REPAIR=1`) is skipped because it ran out of the 15 GB memory; timing
+is therefore the post-CTS estimate (placement parasitics) at the 20 ns clock.
+
+### The dataflow placer (new)
+
+`macromind-dataflow` (`macromind/baselines/dataflow.py`) adds two structural priors the proxy-driven
+placers lack. Macros are grouped at the shallowest instance-hierarchy level that splits them (for
+NanoXL: `g_buf[0..4]`, five memories of eight banks), each group is packed into one block one, two
+or four macros deep, and blocks are laid against the core edges with a capacity check (no block
+reaches more than 30% into the core), leaving one contiguous standard-cell region in the middle.
+Random block layouts (edge, depth, order, spacing) are ranked by the proxy; layouts that the
+legaliser would tear apart are rejected. A short SA pass without swaps (so banks of different
+memories never exchange places) then polishes orientation and small offsets. On the NanoXL floorplan
+it keeps all five blocks intact and beats the grid start on the placer's own proxy (1.348 vs 1.379),
+while the cluster-pass proxy prefers the grid (1.123 vs 1.076), which is the disagreement the flow
+runs settle.
+
 RESULTS_PENDING
 
 ## 5. FPGA vs ASIC
 
-FPGA_ASIC_PENDING
+Same RTL (N = 8, L = 4), same cycle counts per token (113.0k cycles per decoded token for the tiny
+4-layer model, section 1), so throughput is the clock divided by that. FPGA figures are upstream's
+(`docs/fpga.md`, ADR-006): Yosys `synth_xilinx` estimates for the KV260 build (Vivado typically
+reports 10-40 % fewer LUTs) and a 200 MHz clock target that has not been through Vivado timing.
+ASIC figures are this flow's, at global route on sky130hd (130 nm), best placer by wirelength.
+
+| | KV260 FPGA (XCK26, 16 nm) | sky130hd ASIC (130 nm), `asic40` |
+|---|---|---|
+| Logic | 72.8k LUT (62 %), 43k FF, 140 DSP | 616k std cells, 10.5 mm2 (synth); 15.6 mm2 after placement and CTS buffering |
+| On-chip buffers | 1.47 MiB (48 URAM + 15 BRAM36) | 160 KiB in 40 OpenRAM macros, 28.9 mm2 |
+| Die / area | fixed device | 9.2 x 9.2 mm die (84.6 mm2), 44.5 mm2 of cells (53 %) |
+| Clock | 200 MHz target (no timing report) | 20 ns constraint; post-CTS worst slack FMAX_SLACK -> about FMAX_MHZ MHz |
+| Tiny model decode | about 1,770 tok/s at 200 MHz | about TOKS tok/s |
+| Power | not estimated upstream | POWER_W W (OpenSTA, default activity, post-CTS) |
+
+The ASIC is about four times slower than the FPGA's clock target. The single-cycle int8 datapath was
+written for 16 nm FPGA fabric and nothing in it was re-pipelined for a 130 nm library; the critical
+paths are in standard-cell logic, not at the macros (0.4 ns clock-to-out). The area is dominated by SRAM: OpenRAM's sky130 1rw1r macros store 32 Kbit in 0.72 mm2,
+so the 160 KiB of buffers take two thirds of the cell area, and the 252 Kbit that stay in flops (FPGA
+LUTRAM) are another third of the standard cells.
 
 ## 6. Caveats
 
-* Global route only: no detailed route, DRC or signoff timing; WNS is the GRT-stage estimate.
+* Global route only: no detailed route, DRC or signoff timing. WNS and power are the post-CTS
+  estimates (placement parasitics); the post-GRT repair and incremental reroute were skipped or failed
+  (memory, and congestion without rip-up rounds), see section 4.
 * The ASIC has 160 KiB of on-chip buffers against the KV260 build's 1.47 MiB, so it runs the tiny
   model (and anything else that fits 32 KiB buffers); bigger models need the DDR KV mode and smaller
   tiles. Cycle counts per token are the same RTL as the FPGA build, so throughput scales with the clock.
