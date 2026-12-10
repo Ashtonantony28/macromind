@@ -20,6 +20,7 @@ fix orientation and local positions without dissolving the blocks.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 import time
@@ -143,6 +144,14 @@ def dataflow_place(design: Design, seed: int = 0, budget: int | None = None,
     from .placers import SAConfig, _dims, _movable, sa_place
 
     t0 = time.perf_counter()
+    # work inside the core shrunk by one halo: a macro flush with the core edge leaves a sub-pitch
+    # channel that pdngen cannot repair (PDN-0179 on the NanoXL floorplan)
+    if design.halo > 0:
+        g0 = SnapGrid.of(design)  # inset by whole sites/rows so the placement grid is unchanged
+        dx = math.ceil(design.halo / g0.px) * g0.px
+        dy = math.ceil(design.halo / g0.py) * g0.py
+        c0 = design.core
+        design = dataclasses.replace(design, core=type(c0)(c0.xl + dx, c0.yl + dy, c0.xh - dx, c0.yh - dy))
     budget = int(budget if budget is not None else 8000)
     cfg = proxy or ProxyConfig()
     rng = np.random.default_rng(seed)
