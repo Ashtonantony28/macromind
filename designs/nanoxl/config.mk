@@ -22,7 +22,7 @@ NX_RAM_DIR := $(FLOW_HOME)/platforms/sky130ram/$(NX_RAM)
 # Re-fractured LEF (same pins, same OBS area per layer, 1.78 M -> 0.26 M OBS rectangles): the original
 # made pdngen need > 14 GB with 40 instances (7.3 GB with this one). Generated on first use, gitignored.
 NX_LEF := $(NX_DIR)/lef/$(NX_RAM)_abstract.lef
-$(shell test -s $(NX_LEF) || python3 -I $(NX_DIR)/make_abstract_lef.py $(NX_RAM_DIR)/$(NX_RAM).lef $(NX_LEF) --check)
+$(shell test -s $(NX_LEF) || python3 -I $(NX_DIR)/../../scripts/make_abstract_lef.py $(NX_RAM_DIR)/$(NX_RAM).lef $(NX_LEF) --check)
 export ADDITIONAL_LEFS = $(NX_LEF)
 export ADDITIONAL_LIBS = $(NX_RAM_DIR)/$(NX_RAM)_TT_1p8V_25C.lib
 export ADDITIONAL_GDS  = $(NX_RAM_DIR)/$(NX_RAM).gds

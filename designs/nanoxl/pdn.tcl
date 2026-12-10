@@ -1,7 +1,7 @@
 # designs/nanoxl PDN: the sky130hd platform pdn.tcl plus two things:
 #  1. The OpenRAM macros' supply pins (vdd / gnd) join VDD / VSS (the platform patterns miss them).
 #  2. post_pdn.tcl (POST_PDN_TCL) checks that no li1-met3 power shape landed on a macro.
-# pdngen memory is handled by the re-fractured macro LEF (make_abstract_lef.py, config.mk).
+# pdngen memory is handled by the re-fractured macro LEF (scripts/make_abstract_lef.py, config.mk).
 ####################################
 # global connections
 ####################################

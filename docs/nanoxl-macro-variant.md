@@ -35,7 +35,7 @@ port 0 (RW) writes, port 1 (R) reads.
 | `sim/asic_top_cocotb.py`, `sim/run_sim.py` | Run **upstream's own** `tests/rtl/top_cocotb.py` on upstream RTL with the replacement bank. The only change is that the compiler's `HwConfig` gets the ASIC buffer sizes instead of the hard-coded KV260 ones. |
 | `config.mk`, `configs.mk`, `constraint.sdc`, `files.f` | ORFS design (sky130hd, slang front end, 20 ns clock). `nanoxl_top` parameters go in as slang `-G` overrides (ORFS's `VERILOG_TOP_PARAMS` runs `chparam` after slang has elaborated, so it would not reach the buffers). |
 | `pdn.tcl`, `post_pdn.tcl` | Platform PDN plus the macros' `vdd`/`gnd` pins on VDD/VSS; the post-PDN check fails the run if a li1-met3 power shape lands on a macro. |
-| `make_abstract_lef.py` | Re-fractured macro LEF (section 3). |
+| (`scripts/make_abstract_lef.py`) | Re-fractured macro LEF (section 3), shared with Vortex-V. |
 | `macromind/harness/designs/sky130hd/nanoxl_asic40/config.mk` | Harness adapter (`--design sky130hd/nanoxl_asic40`). |
 
 ### Configuration `asic40`
@@ -88,7 +88,7 @@ The first floorplans were OOM-killed in `2_4_floorplan_pdn` (> 14 GB; the contai
 memory cap that swap does not lift). The cause is the macro LEF, not the design size: the same
 floorplan without the macros needs 2.9 GB, and pdngen with only one strap layer still blew up.
 `sky130_sram_1rw1r_128x256_8.lef` lists 1.78 M OBS rectangles (GDS polygons fractured into tiny
-pieces), and pdngen expands them per instance. `make_abstract_lef.py` keeps the header and pins byte
+pieces), and pdngen expands them per instance. `scripts/make_abstract_lef.py` keeps the header and pins byte
 for byte and the exact union of the OBS on each layer (painted on the grid of the rectangles' own edge
 coordinates, no snapping or gap closing, re-cut into maximal runs, and checked cell by cell with
 `--check`): met1 981,942 -> 150,368, met2 777,892 -> 100,600, met3 23,406 -> 4,976 rectangles. PDN
@@ -116,11 +116,44 @@ reaches more than 30% into the core), leaving one contiguous standard-cell regio
 Random block layouts (edge, depth, order, spacing) are ranked by the proxy; layouts that the
 legaliser would tear apart are rejected. A short SA pass without swaps (so banks of different
 memories never exchange places) then polishes orientation and small offsets. On the NanoXL floorplan
-it keeps all five blocks intact and beats the grid start on the placer's own proxy (1.348 vs 1.379),
-while the cluster-pass proxy prefers the grid (1.123 vs 1.076), which is the disagreement the flow
-runs settle.
+it keeps all five blocks together and beats the grid start on the placer's own proxy (1.145 for the
+chosen layout after polish), and the harness's cluster-pass proxy agrees (1.086 vs grid 1.108).
 
-RESULTS_PENDING
+### Results (seed 0, global route)
+
+| Placer | GRT wirelength (m) | vs grid | GRT overflow | routing usage | post-CTS WNS (ns) | fmax (MHz) | power (W) | proxy |
+|---|---|---|---|---|---|---|---|---|
+| MacroMind grid | 130.4 | +0.0% | 1.41 M | 31.9% | -0.09 | 49.8 | 2.43 | 1.108 |
+| RTLMP (ORFS default) | 124.5 | -4.6% | 1.02 M | 30.1% | -0.36 | 49.1 | 2.34 | 1.128 |
+| MacroMind SA | 128.5 | -1.5% | 1.03 M | 31.4% | -0.51 | 48.8 | 2.51 | 1.123 |
+| MacroMind RL (fine-tuned) | 130.7 | +0.2% | 1.27 M | 32.0% | -0.31 | 49.2 | 2.43 | 1.075 |
+| MacroMind dataflow (new) | 125.9 | -3.5% | 1.20 M | 30.5% | -0.14 | 49.6 | 2.43 | 1.086 |
+
+Regenerate with `python3 scripts/nanoxl_results.py --plot docs/media/nanoxl_placements.png` (reads
+the harness job directories). fmax = 1000 / (20 - min(WNS, 0)).
+
+![NanoXL macro placements](media/nanoxl_placements.png)
+
+What the table says:
+
+* **Periphery placements win on wirelength.** RTLMP (-4.6 %) and dataflow (-3.5 %) both push the
+  macros to the core edges and leave one open standard-cell region; grid, SA and RL scatter macros
+  through the core and land within 1.5 % of each other. This is the largest MacroMind benchmark
+  (616k cells, 40 macros) and the first where a MacroMind placer gets close to RTLMP.
+* **Dataflow trades 1.1 % wirelength for better timing.** It is 1.1 % behind RTLMP on wirelength
+  and has more overflow (1.20 M vs 1.02 M), but its post-CTS worst slack is -0.14 ns against
+  RTLMP's -0.36 ns, the best of the non-grid placers. Keeping each memory's eight banks in one block
+  keeps the bank-select fan-out short; RTLMP mixes banks of different memories along the edges.
+  The plot also shows the SA polish nudged two blocks (red, orange) slightly off the edge, which
+  probably costs some of the gap to RTLMP; a polish that keeps blocks edge-anchored is the obvious
+  next step.
+* **The proxy is still miscalibrated for this design.** It ranks RL best (1.075) and RTLMP worst
+  (1.128), the reverse of global route. Congestion dominates the proxy, and its RUDY estimate does
+  not see that a periphery layout frees routing in the middle. Fine-tuning RL on this proxy therefore
+  could not find the periphery solution; a routed-WL-calibrated proxy or the dataflow prior as an RL
+  starting point are the two ways forward.
+* **All placers meet roughly the same clock** (48.8-49.8 MHz at the 20 ns target): the critical paths
+  are inside the int8 datapath, not between macros (section 5).
 
 ## 5. FPGA vs ASIC
 
@@ -135,9 +168,9 @@ ASIC figures are this flow's, at global route on sky130hd (130 nm), best placer 
 | Logic | 72.8k LUT (62 %), 43k FF, 140 DSP | 616k std cells, 10.5 mm2 (synth); 15.6 mm2 after placement and CTS buffering |
 | On-chip buffers | 1.47 MiB (48 URAM + 15 BRAM36) | 160 KiB in 40 OpenRAM macros, 28.9 mm2 |
 | Die / area | fixed device | 9.2 x 9.2 mm die (84.6 mm2), 44.5 mm2 of cells (53 %) |
-| Clock | 200 MHz target (no timing report) | 20 ns constraint; post-CTS worst slack FMAX_SLACK -> about FMAX_MHZ MHz |
-| Tiny model decode | about 1,770 tok/s at 200 MHz | about TOKS tok/s |
-| Power | not estimated upstream | POWER_W W (OpenSTA, default activity, post-CTS) |
+| Clock | 200 MHz target (no timing report) | 20 ns constraint; post-CTS worst slack -0.36 ns (RTLMP) -> about 49 MHz (dataflow: -0.14 ns, 49.6 MHz) |
+| Tiny model decode | about 1,770 tok/s at 200 MHz | about 435 tok/s (49.1 MHz / 113.0k cycles) |
+| Power | not estimated upstream | 2.34 W (OpenSTA, default activity, post-CTS) |
 
 The ASIC is about four times slower than the FPGA's clock target. The single-cycle int8 datapath was
 written for 16 nm FPGA fabric and nothing in it was re-pipelined for a 130 nm library; the critical
