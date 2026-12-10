@@ -27,22 +27,22 @@ ACCEPT = ", ".join([
 _token: str | None = None
 
 
-def _open(url: str, accept: str | None = None, tries: int = 40):
-    """GET with bearer auth; HTTP 429 (mirror.gcr.io's per-minute upstream quota, shared with other
-    users of the mirror) is retried with backoff instead of failing the whole extraction."""
-    for i in range(tries):
+def _open(url: str, accept: str | None = None):
+    """GET with bearer-token auth, retrying HTTP 429 (mirror.gcr.io enforces a per-minute
+    read quota shared by every client behind the same egress)."""
+    for attempt in range(12):
         try:
-            return _open1(url, accept)
+            return _open_once(url, accept)
         except urllib.error.HTTPError as e:
-            if e.code != 429 or i == tries - 1:
+            if e.code != 429 or attempt == 11:
                 raise
-            wait = min(15 * (i + 1), 120)
-            print(f"  HTTP 429 from registry, retry {i + 1}/{tries - 1} in {wait} s", flush=True)
+            wait = min(30 * (attempt + 1), 180)
+            print(f"  429 from registry; retrying in {wait} s", file=sys.stderr, flush=True)
             time.sleep(wait)
     raise RuntimeError("unreachable")
 
 
-def _open1(url: str, accept: str | None = None):
+def _open_once(url: str, accept: str | None = None):
     global _token
     for _ in range(2):
         req = urllib.request.Request(url)

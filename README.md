@@ -34,7 +34,7 @@ The full write-up is in [`docs/results/report-v1.md`](docs/results/report-v1.md)
 | `macromind/graph`, `place` | Clustering, graph tensors, RL environment, GNN policy, PPO, fine-tuning |
 | `macromind/predict` | Data generation from ORFS runs, congestion/timing predictors |
 | `macromind/harness`, `flow`, `report` | ORFS runner and placement hook, PPA JSON, report tables |
-| `designs/` | tiny-gpu and SpikeMesh macro-placement designs |
+| `designs/` | tiny-gpu, SpikeMesh and Vortex-V macro-placement designs ([Vortex-V notes](docs/vortexv-macro-variant.md)) |
 | `docs/` | Plan, scope, harness and toolchain notes, results |
 
 ## Running

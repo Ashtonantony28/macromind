@@ -1,0 +1,17 @@
+upstream/rtl/core/vortex_pkg.sv
+upstream/rtl/core/vortex_alu.sv
+upstream/rtl/core/vortex_regfile.sv
+upstream/rtl/core/vortex_decoder.sv
+upstream/rtl/core/vortex_csr.sv
+upstream/rtl/core/vortex_muldiv.sv
+upstream/rtl/core/vortex_xmlacc.sv
+upstream/rtl/core/vortex_branch_cmp.sv
+upstream/rtl/core/vortex_load_ext.sv
+upstream/rtl/core/vortex_lsq_fwd.sv
+upstream/rtl/core/vortex_core.sv
+rtl/vortex_ooo_core.sv
+rtl/vortex_ram.sv
+upstream/rtl/soc/vortex_uart_tx.sv
+upstream/rtl/soc/vortex_capcmp.sv
+upstream/rtl/soc/vortex_soc.sv
+rtl/vortexv_soc_top.sv
