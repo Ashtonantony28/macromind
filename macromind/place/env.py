@@ -43,7 +43,13 @@ from ..core.design import Design, Placement
 from ..cost.congestion import capacity_per_bin, rudy_maps
 from ..cost.grid import GridSpec, axis_overlap
 from ..cost.proxy import ProxyConfig, ProxyResult, proxy_cost
-from ..legalize.legalizer import LegalizationError, SnapGrid, _find_spot, legalize, macro_bounds
+from ..legalize.legalizer import (
+    LegalizationError,
+    SnapGrid,
+    _find_spot,
+    legalize,
+    macro_bounds,
+)
 
 CHANNELS = ["occupancy", "cell_density", "rudy", "footprint", "mask", "wiremask"]
 N_CHANNELS = len(CHANNELS)
@@ -62,7 +68,7 @@ class EnvConfig:
     unc_weight: float = 0.0  #: kappa on the ensemble std (uncertainty penalty)
 
 
-def terminal_cost(design: Design, placement: Placement, cfg: "EnvConfig", info: dict | None = None) -> tuple[ProxyResult, float]:
+def terminal_cost(design: Design, placement: Placement, cfg: EnvConfig, info: dict | None = None) -> tuple[ProxyResult, float]:
     """``(proxy result, cost)``: the proxy plus the optional predictor terms of ``cfg``."""
     res, scored = evaluate_placement(design, placement, proxy=cfg.proxy, cluster_pass=cfg.cluster_pass)
     cost = res.proxy
@@ -142,6 +148,7 @@ class PlacementEnv:
         self.done = self.n_steps == 0
         self.result: ProxyResult | None = None
         self.fallbacks = 0
+        self._rudy_reset()
         return self.observe()
 
     @property
@@ -198,22 +205,58 @@ class PlacementEnv:
         fy = (w[:, None] * (np.maximum(y0[sel][:, None] - PY, 0) + np.maximum(PY - y1[sel][:, None], 0))).sum(0)
         return fy[:, None] + fx[None, :]  # (Gy, Gx)
 
-    def _rudy(self) -> np.ndarray:
+    def _net_boxes(self, nets: np.ndarray | None = None):
+        """Bounding boxes and placed-pin counts of ``nets`` (all nets if None) over placed pins."""
         arr = self.arr
-        if arr.n_nets == 0:
-            return np.zeros((self.G, self.G))
-        ok = self.node_placed[arr.pin_node]
-        px = self.cx[arr.pin_node] + self.pin_dx
-        py = self.cy[arr.pin_node] + self.pin_dy
-        s = arr.net_ptr[:-1]
+        if nets is None:
+            idx, s = np.arange(len(arr.pin_node)), arr.net_ptr[:-1]
+        else:
+            idx, s = arr.pins_of_nets(nets)
+        node = arr.pin_node[idx]
+        ok = self.node_placed[node]
+        px = self.cx[node] + self.pin_dx[idx]
+        py = self.cy[node] + self.pin_dy[idx]
         x0 = np.minimum.reduceat(np.where(ok, px, np.inf), s)
         x1 = np.maximum.reduceat(np.where(ok, px, -np.inf), s)
         y0 = np.minimum.reduceat(np.where(ok, py, np.inf), s)
         y1 = np.maximum.reduceat(np.where(ok, py, -np.inf), s)
         cnt = np.add.reduceat(ok.astype(np.int64), s)
-        k = cnt >= 2
-        h, v = rudy_maps(x0[k], x1[k], y0[k], y1[k], arr.net_weight[k], self.grid)
-        return (0.5 * (h / self.h_cap + v / self.v_cap)).T
+        return x0, x1, y0, y1, cnt
+
+    def _rudy_add(self, nets: np.ndarray, sign: float) -> None:
+        k = nets[self._cnt[nets] >= 2]
+        if len(k):
+            h, v = rudy_maps(self._x0[k], self._x1[k], self._y0[k], self._y1[k], self.arr.net_weight[k], self.grid)
+            self._rh += sign * h
+            self._rv += sign * v
+
+    def _rudy_reset(self) -> None:
+        """Full RUDY over placed pins; :meth:`_rudy_update` then keeps it current incrementally (only the nets of the
+        macro just placed change)."""
+        arr = self.arr
+        G = self.G
+        self._rh = np.zeros((G, G))
+        self._rv = np.zeros((G, G))
+        if arr.n_nets == 0:
+            return
+        self._x0, self._x1, self._y0, self._y1, self._cnt = self._net_boxes()
+        self._rudy_add(np.arange(arr.n_nets), 1.0)
+
+    def _rudy_update(self, i: int) -> None:
+        arr = self.arr
+        if arr.n_nets == 0:
+            return
+        nets = np.unique(arr.node_net_idx[arr.node_net_ptr[i] : arr.node_net_ptr[i + 1]])
+        if len(nets) == 0:
+            return
+        self._rudy_add(nets, -1.0)
+        self._x0[nets], self._x1[nets], self._y0[nets], self._y1[nets], self._cnt[nets] = self._net_boxes(nets)
+        self._rudy_add(nets, 1.0)
+
+    def _rudy(self) -> np.ndarray:
+        if self.arr.n_nets == 0:
+            return np.zeros((self.G, self.G))
+        return np.maximum(0.5 * (self._rh / self.h_cap + self._rv / self.v_cap), 0.0).T
 
     def observe(self) -> dict:
         G, g = self.G, self.grid
@@ -270,6 +313,7 @@ class PlacementEnv:
         self.placed[i] = True
         self.node_placed[i] = True
         self.cx[i], self.cy[i] = x + self.w[i] / 2, y + self.h[i] / 2
+        self._rudy_update(i)
         self.t += 1
         reward = 0.0
         if self.t >= self.n_steps:
