@@ -151,16 +151,30 @@ def _worker(conn, grid: int):
             conn.send(("err", f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"))
 
 
+_THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")
+
+
 class WorkerPool:
     def __init__(self, n: int, grid: int):
         ctx = mp.get_context("spawn")
         self.conns, self.procs = [], []
-        for _ in range(n):
-            a, b = ctx.Pipe()
-            p = ctx.Process(target=_worker, args=(b, grid), daemon=True)
-            p.start()
-            self.conns.append(a)
-            self.procs.append(p)
+        # One BLAS/OpenMP thread per worker: the envs' small matmuls gain nothing from threads, and N workers x
+        # n_cpu BLAS threads each oversubscribe the machine (on a 12-vCPU Colab VM this stalled rollouts ~10x).
+        saved = {k: os.environ.get(k) for k in _THREAD_VARS}
+        os.environ.update({k: "1" for k in _THREAD_VARS})
+        try:
+            for _ in range(n):
+                a, b = ctx.Pipe()
+                p = ctx.Process(target=_worker, args=(b, grid), daemon=True)
+                p.start()
+                self.conns.append(a)
+                self.procs.append(p)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
     def call(self, w: int, *msg):
         self.conns[w].send(msg)
@@ -206,7 +220,7 @@ def _to(tens: dict, device) -> dict:
 def _plan_chunks(jobs, T_of: dict, n: int, W: int, max_chunks: int | None = None):
     """Split each design's ``n`` episodes into chunks and assign chunks to workers, longest first, least-loaded
     worker first (load = episodes x steps), so one slow design does not serialise the iteration."""
-    max_chunks = max_chunks or W
+    max_chunks = max_chunks or max(2, -(-2 * W // max(1, len(jobs))))
     chunks = []
     for key, src, ref in jobs:
         c = max(1, min(n, max_chunks))
