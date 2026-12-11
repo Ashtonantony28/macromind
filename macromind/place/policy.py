@@ -52,9 +52,12 @@ class SAGELayer(nn.Module):
 
     def forward(self, h: torch.Tensor, edge_index: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
         src, dst = edge_index
-        agg = torch.zeros_like(h).index_add_(0, dst, h[src] * w[:, None])
-        deg = torch.zeros(h.shape[0], device=h.device, dtype=h.dtype).index_add_(0, dst, w)
-        agg = agg / deg.clamp_min(1e-6)[:, None]
+        # aggregate in float32 (exact for the fp32 path; under bf16 autocast index_add_ needs matching dtypes and
+        # float32 sums are more accurate), then hand back the activation dtype
+        msg = h[src].float() * w[:, None].float()
+        agg = torch.zeros(h.shape, device=h.device, dtype=torch.float32).index_add_(0, dst, msg)
+        deg = torch.zeros(h.shape[0], device=h.device, dtype=torch.float32).index_add_(0, dst, w.float())
+        agg = (agg / deg.clamp_min(1e-6)[:, None]).to(h.dtype)
         return h + F.relu(self.norm(self.self_lin(h) + self.nbr_lin(agg)))
 
 
