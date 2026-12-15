@@ -545,13 +545,14 @@ def main(argv: list[str] | None = None) -> int:
                 break
             it += 1
             ti = time.perf_counter()
+            use_amp = a.amp and device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8  # bf16 needs Ampere+ (T4 falls back to fp32)
             batch = random.sample(train_p, min(a.designs_per_iter, len(train_p)))
             jobs = [(p.name.split(".")[0], str(p), refs.get(p.name.split(".")[0])) for p in batch]
             policy.eval()
             rolls = parallel_rollout(policy, pool, jobs, graphs, a.episodes, device, ppo=ppo, T_of=T_of)
             tr = time.perf_counter() - ti
             policy.train()
-            stats = ppo_update_device(policy, opt, rolls, ppo, device, amp=a.amp and device.type == "cuda")
+            stats = ppo_update_device(policy, opt, rolls, ppo, device, amp=use_amp)
             n_steps = int(sum(len(r.actions) for r in rolls))
             steps += n_steps
             wall = wall0 + time.perf_counter() - start
