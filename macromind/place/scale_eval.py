@@ -59,25 +59,23 @@ def main(argv: list[str] | None = None) -> int:
             policy.to(device).eval()
             rec = res.setdefault(name, {"ckpt": path, "params": n_params(policy), "steps": ck.get("steps"), "designs": {}})
             jobs = [(p.name.split(".")[0], str(p), refs[p.name.split(".")[0]]) for p in paths]
-            todo = [j for j in jobs if j[0] not in rec["designs"]]
-            if not todo:
-                continue
-            t0 = time.perf_counter()
-            greedy = parallel_rollout(policy, pool, todo, graphs, 1, device, greedy=True, keep_obs=False, T_of=T_of)
-            per = {j[0]: {"greedy": float(g.rewards[0]), "best": [], "mean": [], "distinct": []} for j, g in zip(todo, greedy)}
-            for sd in a.seeds:
-                torch.manual_seed(sd)
-                for j, r in zip(todo, parallel_rollout(policy, pool, todo, graphs, a.k, device, keep_obs=False, T_of=T_of)):
-                    per[j[0]]["best"].append(float(r.rewards.max()))
-                    per[j[0]]["mean"].append(float(r.rewards.mean()))
-                    per[j[0]]["distinct"].append(len({(tuple(x["xy"][0]), tuple(x["xy"][1])) for x in r.results if x["xy"]}))
-            rec["designs"].update(per)
-            rec["eval_s"] = rec.get("eval_s", 0) + time.perf_counter() - t0
-            rec["mean_best"] = float(np.mean([np.mean(v["best"]) for v in rec["designs"].values()]))
-            rec["mean_greedy"] = float(np.mean([v["greedy"] for v in rec["designs"].values()]))
-            out_path.write_text(json.dumps(res, indent=1))
-            print(f"{name}: {rec['params'] / 1e6:.2f} M params, mean best-of-{a.k} {rec['mean_best']:+.4f}, "
-                  f"greedy {rec['mean_greedy']:+.4f} ({rec['eval_s']:.0f}s)", flush=True)
+            for todo in ([j] for j in jobs if j[0] not in rec["designs"]):  # one design at a time: resumable
+                t0 = time.perf_counter()
+                greedy = parallel_rollout(policy, pool, todo, graphs, 1, device, greedy=True, keep_obs=False, T_of=T_of)
+                per = {j[0]: {"greedy": float(g.rewards[0]), "best": [], "mean": [], "distinct": []} for j, g in zip(todo, greedy)}
+                for sd in a.seeds:
+                    torch.manual_seed(sd)
+                    for j, r in zip(todo, parallel_rollout(policy, pool, todo, graphs, a.k, device, keep_obs=False, T_of=T_of)):
+                        per[j[0]]["best"].append(float(r.rewards.max()))
+                        per[j[0]]["mean"].append(float(r.rewards.mean()))
+                        per[j[0]]["distinct"].append(len({(tuple(x["xy"][0]), tuple(x["xy"][1])) for x in r.results if x["xy"]}))
+                rec["designs"].update(per)
+                rec["eval_s"] = rec.get("eval_s", 0) + time.perf_counter() - t0
+                rec["mean_best"] = float(np.mean([np.mean(v["best"]) for v in rec["designs"].values()]))
+                rec["mean_greedy"] = float(np.mean([v["greedy"] for v in rec["designs"].values()]))
+                out_path.write_text(json.dumps(res, indent=1))
+                print(f"{name}: {rec['params'] / 1e6:.2f} M params, mean best-of-{a.k} {rec['mean_best']:+.4f}, "
+                      f"greedy {rec['mean_greedy']:+.4f} ({rec['eval_s']:.0f}s)", flush=True)
     finally:
         pool.close()
     return 0
